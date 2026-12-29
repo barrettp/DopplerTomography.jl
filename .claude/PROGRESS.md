@@ -3,14 +3,11 @@
 ## Done
 - 2026-12-29: reviewed the standard (direct) Doppler tomography papers.
 - 2026-12-29: built grid, tomogram, SpectrumBase input, sparse projection (assemble) and
-  filtered back-projection (reconstruct). 38 tests pass on 1.13.6 and 1.12.7.
-  Committed on main, not pushed. Julia 1.11 not tested locally; no real data tried.
-
-- 2026-12-29: built maximum entropy (entropy.jl). 74 tests pass on 1.13.6 and 1.12.7;
-  README example run. Committed on main, not pushed.
-
+  filtered back-projection (reconstruct). Julia 1.11 not tested locally; no real data.
+- 2026-12-29: built maximum entropy (entropy.jl); README example run.
 - 2026-12-29: fixed NaN samples in back-projection. 88 tests pass on 1.13.6.
-  Committed on main, not pushed.
+- 2026-12-29: opened PR 1 (branch tomography -> main). GitHub's main had an unrelated
+  initial commit, merged into the branch. Merge with a merge commit, not squash.
 
 ## Masked points (flux or uncertainty not finite; `usable` in spectra.jl)
 - MEM gives them zero weight. Back-projection interpolates them in velocity (zero
