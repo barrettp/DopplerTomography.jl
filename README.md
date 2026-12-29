@@ -1,77 +1,61 @@
 # DopplerTomography
 
+[![Stable](https://img.shields.io/badge/docs-stable-blue.svg)](https://barrettp.github.io/DopplerTomography.jl/stable/)
+[![Dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://barrettp.github.io/DopplerTomography.jl/dev/)
+
 [![Build Status](https://github.com/barrettp/DopplerTomography.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/barrettp/DopplerTomography.jl/actions/workflows/CI.yml?query=branch%3Amain)
+[![codecov](https://codecov.io/gh/barrettp/DopplerTomography.jl/branch/main/graph/badge.svg)](https://codecov.io/gh/barrettp/DopplerTomography.jl)
 
-Maps of line emission in velocity space from phase-resolved spectra of binary stars.
-It does filtered back-projection and maximum entropy. Julia 1.11 or later is required.
+A Julia implementation of Doppler tomography (Marsh and Horne), which maps the line emission of a binary star in velocity
+space from spectra taken around its orbit, with the inside-out maps of Kotze et al.
 
-The [documentation](https://barrettp.github.io/DopplerTomography.jl/dev/) has installation
-instructions, a guide, a tutorial that reads spectra from FITS files and an example on
-ESO spectra of WZ Sge. Its source is in
-[`docs/src`](docs/src); build it with `julia --project=docs docs/make.jl`.
+## Installation
 
-## Usage
+Julia 1.11 or later is required. [SpectrumBase](https://github.com/JuliaAstro/SpectrumBase.jl), which holds the spectra,
+is not registered yet and has to be added first:
 
-Each exposure is a [SpectrumBase](https://github.com/JuliaAstro/SpectrumBase.jl)
-spectrum, continuum subtracted, with its orbital `phase` (in cycles, zero when the
-donor is nearest the observer) and optionally its `exposure` length, also in cycles.
+```julia
+using Pkg
+Pkg.add(url = "https://github.com/JuliaAstro/SpectrumBase.jl", rev = "50b6eca532126f52bfea6dffd0efc550412b2a0d")
+Pkg.add(url = "https://github.com/barrettp/DopplerTomography.jl")
+Pkg.add(["Measurements", "Unitful"])    # for the errors and units in the example
+```
+
+## Example
+
+A maximum entropy map of a spot of emission, from 40 simulated spectra of Hα:
 
 ```julia
 using DopplerTomography, Measurements, SpectrumBase, Unitful
 
-# wave: wavelengths in angstrom; observations: (values, errors, phase, exposure) per
-# spectrum. Units are optional, but SpectrumBase wants them on both axes or on neither.
-spectra = [spectrum(wave, values .± errors; phase, exposure)
-           for (values, errors, phase, exposure) in observations]
-grid = Cartesian(2000u"km/s"; spacing = 20u"km/s")
-rest = 6562.8u"angstrom"
+wave = range(6515, 6610, 201)                     # angstrom
+velocity = @. 299792.458 * (wave / 6562.8 - 1)    # km/s
+spectra = map(range(0, 1, 41)[1:40]) do phase     # the spot is at (vx, vy) = (-500, 350) km/s
+    centre = 500cospi(2phase) + 350sinpi(2phase)
+    profile = @. exp(-((velocity - centre) / 200)^2 / 2) + 0.05 * randn()
+    spectrum(wave, profile .± 0.05; phase)        # continuum subtracted, phase in cycles
+end
 
-tomogram = reconstruct(MaximumEntropy(), spectra, grid; rest, fwhm = 80u"km/s")
+grid = Cartesian(1000u"km/s"; spacing = 40u"km/s")
+tomogram = reconstruct(MaximumEntropy(), spectra, grid; rest = 6562.8u"angstrom", fwhm = 100u"km/s")
 
-A = assemble(spectra, grid; rest, fwhm = 80u"km/s")
-model = A * vec(tomogram)   # predicted spectra, comparable with flux(spectra)
-chisq(spectra, model)       # reduced chi squared of the fit
-
-quick = reconstruct(BackProjection(), spectra, grid; rest)
+grid[argmax(tomogram)]                            # the brightest pixel, near (-500, 350)
 ```
 
-## Methods
+## Status
 
-Start Julia with threads (`julia -t auto`) and `reconstruct` shares its matrix
-products between them, which mostly speeds up maximum entropy.
+Filtered back-projection and maximum entropy work on a Cartesian velocity grid and on the inside-out one, and the tests
+check them on simulated spectra. On VLT spectra of the cataclysmic variable WZ Sge the maps show the disc and the bright
+spot where expected, but maximum entropy reaches a reduced χ² of 1 there only after masking the absorbed line core and
+enlarging the errors.
+Line blends, modulated emission, bootstrap errors and plot recipes are not implemented yet.
 
-`MaximumEntropy()` needs an uncertainty on every flux and `fwhm`, the width of the
-line profile from one point (the instrumental resolution at least). It fits to a
-reduced χ² of `target = 1` with a default image `prior = Smooth(200)` (FWHM in km/s)
-or `Uniform()`. An infinite or NaN uncertainty, or a NaN flux, masks a point. Keep
-the grid spacing no coarser than `fwhm`.
+## Documentation
 
-`BackProjection()` is much faster and does not weight by the uncertainties. The
-wavelength bins must be evenly spaced in velocity. A point whose flux or uncertainty
-is NaN or infinite is interpolated from its neighbours (zero beyond the outermost
-good points), and a spectrum with no other points is left out, each with a warning.
+- [Guide](https://barrettp.github.io/DopplerTomography.jl/dev/guide/)
+- [Spectra from FITS files](https://barrettp.github.io/DopplerTomography.jl/dev/fits/)
+- [A real example: WZ Sge](https://barrettp.github.io/DopplerTomography.jl/dev/wzsge/)
+- [Reference](https://barrettp.github.io/DopplerTomography.jl/dev/api/)
 
-## Inside-out maps
-
-`InsideOut` is the framework of [Kotze et al. (2015)](https://arxiv.org/abs/1507.05213):
-square pixels on a plane where the distance from the middle is `limit` minus the speed,
-so the fastest gas is in the middle and zero velocity is the rim. The data are projected
-straight onto those pixels, with both methods as above.
-
-```julia
-grid = InsideOut(2000u"km/s"; spacing = 40u"km/s")
-tomogram = reconstruct(MaximumEntropy(), spectra, grid; rest, fwhm = 80u"km/s")
-
-flux(tomogram)                # flux in each pixel, the brightness Kotze et al. show
-plane(grid, i, j)             # where to plot pixel [i, j]
-plane(grid, (0, 350))         # where to plot the velocity (vx, vy) of a model
-```
-
-Its pixels cover very unequal velocity areas, so each is sampled at `samples = 3`
-points per side. Either grid takes `center = (vx, vy)`; `center = (0, -K1)` centres
-the map on the accretor without shifting the spectra.
-
-## Maps
-
-`tomogram[i, j]` is the line flux per km/s at velocity `grid[i, j] = (vx, vy)`, with `vx`
-pointing from the accretor to the donor and `vy` along the donor's motion.
+`julia --project=docs -e 'using Pkg; Pkg.instantiate(); include("docs/make.jl")'` builds them as a site in `docs/build`
+(Julia 1.11 or later).

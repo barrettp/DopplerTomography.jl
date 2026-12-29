@@ -21,9 +21,9 @@
   exact velocity area (the middle one is singular).
 - assemble 853 ms inside-out vs 149 ms standard.
 
-## Documentation (branch documentation, 2026-12-29)
+## Documentation (PR 6, merged and live 2026-12-29)
 - docs/: guide, reference, FITS tutorial (simulated, docs/simulate.jl) and wzsge.md.
-  CI job deploys to gh-pages (Pages must be on).
+  CI job deploys to gh-pages, which GitHub Pages serves (switched from main).
 - docs/data/wzsge: Halpha extract of 33 ESO X-shooter spectra, made by docs/extract.jl.
   CC BY 4.0: keep headers and the credit in docs/data/README.md. UVB arm has Hbeta.
 - WZ Sge: bright spot at (-680, 480), as expected. MEM stops at chi^2 19 on the raw
@@ -32,6 +32,10 @@
 - FITSFiles 0.4.0: standard = :lenient still warns on ESO headers.
 
 ## Next
+- The MEM warning "stopped at chi^2 = x, not the target" also fires when chi^2 is within
+  1 % but the map has not settled (seen with a compact lone spot). Fix the message.
+- README follows StellarAtmospheres.jl. Stable badge 404s until a tag is pushed. The
+  1.13 CI job uploads coverage to Codecov (OIDC, no token); a failed upload passes CI.
 - Later: blends, modulation (Kotze half-phase maps), bootstrap, plots.
 
 ## Maximum entropy
