@@ -5,6 +5,11 @@
 Maps of line emission in velocity space from phase-resolved spectra of binary stars.
 It does filtered back-projection and maximum entropy. Julia 1.11 or later is required.
 
+The [documentation](https://barrettp.github.io/DopplerTomography.jl/dev/) has installation
+instructions, a guide, a tutorial that reads spectra from FITS files and an example on
+ESO spectra of WZ Sge. Its source is in
+[`docs/src`](docs/src); build it with `julia --project=docs docs/make.jl`.
+
 ## Usage
 
 Each exposure is a [SpectrumBase](https://github.com/JuliaAstro/SpectrumBase.jl)
