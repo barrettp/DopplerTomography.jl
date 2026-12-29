@@ -13,7 +13,7 @@ function prepare(spectrum; rest, subsamples)
     count = iszero(exposure) ? 1 : subsamples
     angles = [sincospi(2 * (spectrum.phase + exposure * ((k - 0.5) / count - 0.5))) for k in 1:count]
     width = widths(v)
-    return (; v, width, widest = maximum(width), angles)
+    return (; v, width, widest = maximum(width), narrowest = minimum(diff(v); init = Inf), angles)
 end
 
 # Add the line from velocity `center` into `column`; return the bins touched.
@@ -38,10 +38,22 @@ function deposit!(column, bins, center, sigma, weight)
     return range
 end
 
-function build(::Type{T}, data, grid, systemic, sigma) where {T}
-    colptr = Vector{Int}(undef, length(grid) + 1)
-    rows = Int[]
-    values = T[]
+# The most entries that one column of the matrix can have.
+function capacity(data, sigma)
+    return sum(data) do bins
+        span = 2 * (CUTOFF * sigma + bins.widest)
+        touched = iszero(sigma) ? 2.0 : span / bins.narrowest + 1
+        floor(Int, min(length(bins.v), length(bins.angles) * touched))
+    end
+end
+
+# The index type that can address a matrix of this size.
+indextype(entries, rows) = max(entries, rows) <= typemax(Int32) ? Int32 : Int
+
+function build(::Type{T}, ::Type{I}, data, grid, systemic, sigma, entries) where {T,I}
+    colptr = Vector{I}(undef, length(grid) + 1)
+    rows = sizehint!(I[], entries)
+    values = sizehint!(T[], entries)
     column = zeros(T, maximum(bins -> length(bins.v), data))
     for (j, (vx, vy)) in enumerate(grid)
         colptr[j] = length(values) + 1
@@ -65,6 +77,9 @@ function build(::Type{T}, data, grid, systemic, sigma) where {T}
     end
     colptr[end] = length(values) + 1
     total = sum(bins -> length(bins.v), data)
+    # Give back what was reserved and not used; Julia keeps an excess up to an eighth.
+    sizehint!(rows, length(rows))
+    sizehint!(values, length(values))
     return SparseMatrixCSC(total, length(grid), colptr, rows, values)
 end
 
@@ -87,5 +102,8 @@ function assemble(spectra::AbstractVector{<:AbstractSpectrum}, grid::Grid;
                   rest, systemic = 0, fwhm = 0, subsamples = SUBSAMPLES)
     data = [prepare(spectrum; rest, subsamples) for spectrum in spectra]
     T = float(promote_type(eltype(first(grid)), eltype(first(data).v)))
-    return build(T, data, grid, bare(systemic, KMS), bare(fwhm, KMS) / WIDTH)
+    sigma = bare(fwhm, KMS) / WIDTH
+    entries = length(grid) * capacity(data, sigma)
+    I = indextype(entries, sum(bins -> length(bins.v), data))
+    return build(T, I, data, grid, bare(systemic, KMS), sigma, entries)
 end

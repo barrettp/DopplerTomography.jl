@@ -157,7 +157,7 @@ function reconstruct(::MaximumEntropy, spectra::AbstractVector{<:AbstractSpectru
                      rest, fwhm, systemic = 0, subsamples = SUBSAMPLES, prior = Smooth(BLUR),
                      target = 1, steps = STEPS, iterations = ITERATIONS)
     data, weights = observations(spectra)
-    A = assemble(spectra, grid; rest, systemic, fwhm, subsamples)
+    A = Threaded(assemble(spectra, grid; rest, systemic, fwhm, subsamples))
     # Work in units of the flat map that fits best, whatever the flux units are.
     flat = A * ones(eltype(A), length(grid))
     level = sum(weights .* data .* flat) / sum(weights .* abs2.(flat))

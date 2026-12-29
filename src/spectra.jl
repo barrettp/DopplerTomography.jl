@@ -15,11 +15,12 @@ ascending(spectrum, values) = issorted(spectral_axis(spectrum)) ? values : rever
 
 fluxunit(spectra) = unit(eltype(flux_axis(first(spectra))))
 
+# Stripping units from a `Measurement` allocates, so its value or uncertainty is taken first.
 samples(spectrum, units) =
-    ascending(spectrum, Measurements.value.(ustrip.(units, flux_axis(spectrum))))
+    ascending(spectrum, ustrip.(units, Measurements.value.(flux_axis(spectrum))))
 
 uncertainties(spectrum, units) =
-    ascending(spectrum, Measurements.uncertainty.(ustrip.(units, flux_axis(spectrum))))
+    ascending(spectrum, ustrip.(units, Measurements.uncertainty.(flux_axis(spectrum))))
 
 # A point is masked unless its flux and its uncertainty are both finite.
 usable(spectrum, units) =

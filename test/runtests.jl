@@ -1,6 +1,8 @@
 using DopplerTomography
+using LinearAlgebra
 using Measurements
 using Random
+using SparseArrays
 using SpectrumBase
 using Test
 using Unitful
@@ -287,6 +289,60 @@ fit(spectra, map) = chisq(spectra, assemble(spectra, PIXELS; rest = REST, fwhm =
 
         blank = damage(spectra, Dict(k => collect(eachindex(BINS)) for k in eachindex(PHASES)))
         @test_throws ArgumentError recover(blank)
+    end
+
+    @testset "matrix storage with $name" for (name, spectra, fwhm) in (
+            ("sharp lines", noisy(), 0),
+            ("broad lines", noisy(), FWHM),
+            ("exposures", [spectrum(spectral_axis(s), flux_axis(s); phase = s.phase, exposure = 0.05)
+                           for s in noisy()], FWHM),
+            ("a gap", [spectrum(spectral_axis(s)[[1:40; 60:end]], flux_axis(s)[[1:40; 60:end]]; phase = s.phase)
+                       for s in noisy()], FWHM))
+        A = assemble(spectra, PIXELS; rest = REST, fwhm)
+        @test eltype(rowvals(A)) == Int32
+        # `sizehint!` leaves at most an eighth of the reserved storage unused.
+        needed = nnz(A) * (sizeof(Float64) + sizeof(Int32)) + (size(A, 2) + 1) * sizeof(Int32)
+        @test Base.summarysize(A) < 8 / 7 * needed + 1024
+        data = [DopplerTomography.prepare(s; rest = REST, subsamples = 5) for s in spectra]
+        sigma = fwhm / (2 * sqrt(2 * log(2)))
+        @test maximum(j -> length(nzrange(A, j)), axes(A, 2)) <= DopplerTomography.capacity(data, sigma)
+    end
+
+    @testset "index type" begin
+        limit = Int(typemax(Int32))
+        @test DopplerTomography.indextype(limit, 10) == Int32
+        @test DopplerTomography.indextype(limit + 1, 10) == Int
+        @test DopplerTomography.indextype(10, limit + 1) == Int
+    end
+
+    @testset "threaded products in $count parts" for count in (1, 3, 7, length(PIXELS) + 5)
+        A = assemble(noisy(), PIXELS; rest = REST, fwhm = FWHM)
+        P = DopplerTomography.Threaded(A, count)
+        x, r = rand(MersenneTwister(2), size(A, 2)), rand(MersenneTwister(3), size(A, 1))
+        @test reduce(vcat, P.parts) == axes(A, 2)
+        @test size(P) == size(A)
+        @test P * x ≈ A * x
+        @test P' * r ≈ A' * r
+        for (product, argument) in ((P, x), (P', r))
+            method = which(mul!, Tuple{Vector{Float64},typeof(product),typeof(argument)})
+            @test method.module == DopplerTomography
+        end
+        @test_throws DimensionMismatch P * r
+        @test_throws DimensionMismatch P' * x
+    end
+
+    @testset "allocations and uncertainties" begin
+        cgs = u"erg/s/cm^2/angstrom"
+        for spectra in (noisy(), noisy(; units = cgs))
+            flux(spectra)
+            # Far fewer than one per sample.
+            @test (Base.@allocations flux(spectra)) < length(flux(spectra)) ÷ 4
+        end
+        wave = wavelength(COARSE) .* u"angstrom"
+        values = fill(2.0, length(COARSE)) .± 0.5
+        spec = spectrum(wave, values .* u"W/m^2/angstrom"; phase = 0.0)
+        @test all(≈(2000), DopplerTomography.samples(spec, unit(1.0 * cgs)))
+        @test all(≈(500), DopplerTomography.uncertainties(spec, unit(1.0 * cgs)))
     end
 
     @testset "maximum entropy units and input" begin
