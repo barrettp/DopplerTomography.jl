@@ -46,5 +46,27 @@ wavelength bins must be evenly spaced in velocity. A point whose flux or uncerta
 is NaN or infinite is interpolated from its neighbours (zero beyond the outermost
 good points), and a spectrum with no other points is left out, each with a warning.
 
+## Inside-out maps
+
+`InsideOut` is the framework of [Kotze et al. (2015)](https://arxiv.org/abs/1507.05213):
+square pixels on a plane where the distance from the middle is `limit` minus the speed,
+so the fastest gas is in the middle and zero velocity is the rim. The data are projected
+straight onto those pixels, with both methods as above.
+
+```julia
+grid = InsideOut(2000u"km/s"; spacing = 40u"km/s")
+tomogram = reconstruct(MaximumEntropy(), spectra, grid; rest, fwhm = 80u"km/s")
+
+flux(tomogram)                # flux in each pixel, the brightness Kotze et al. show
+plane(grid, i, j)             # where to plot pixel [i, j]
+plane(grid, (0, 350))         # where to plot the velocity (vx, vy) of a model
+```
+
+Its pixels cover very unequal velocity areas, so each is sampled at `samples = 3`
+points per side. Either grid takes `center = (vx, vy)`; `center = (0, -K1)` centres
+the map on the accretor without shifting the spectra.
+
+## Maps
+
 `tomogram[i, j]` is the line flux per km/s at velocity `grid[i, j] = (vx, vy)`, with `vx`
 pointing from the accretor to the donor and `vy` along the donor's motion.

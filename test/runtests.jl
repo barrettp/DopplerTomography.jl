@@ -70,6 +70,19 @@ maxent(spectra; kwargs...) =
 
 fit(spectra, map) = chisq(spectra, assemble(spectra, PIXELS; rest = REST, fwhm = FWHM) * vec(map))
 
+const INSIDE = InsideOut(2000; spacing = 40)
+
+# Surface brightness of the test spot.
+spot(v) = PEAK * exp(-hypot((v .- SPOT)...)^2 / (2 * SIGMA^2))
+
+# Whether each column holds no more entries than were reserved for it.
+function within(spectra, grid, A, fwhm)
+    data = [DopplerTomography.prepare(s; rest = REST, subsamples = 5) for s in spectra]
+    sigma = fwhm / (2 * sqrt(2 * log(2)))
+    return [length(nzrange(A, j)) <= DopplerTomography.capacity(data, sigma, points(grid, j))
+            for j in axes(A, 2)]
+end
+
 @testset "DopplerTomography.jl" begin
     @testset "grid" begin
         @test size(GRID) == (101, 101)
@@ -303,9 +316,109 @@ fit(spectra, map) = chisq(spectra, assemble(spectra, PIXELS; rest = REST, fwhm =
         # `sizehint!` leaves at most an eighth of the reserved storage unused.
         needed = nnz(A) * (sizeof(Float64) + sizeof(Int32)) + (size(A, 2) + 1) * sizeof(Int32)
         @test Base.summarysize(A) < 8 / 7 * needed + 1024
-        data = [DopplerTomography.prepare(s; rest = REST, subsamples = 5) for s in spectra]
-        sigma = fwhm / (2 * sqrt(2 * log(2)))
-        @test maximum(j -> length(nzrange(A, j)), axes(A, 2)) <= DopplerTomography.capacity(data, sigma)
+        @test all(within(spectra, PIXELS, A, fwhm))
+    end
+
+    @testset "matrix storage, inside-out, $name" for (name, fwhm) in (("sharp lines", 0), ("broad lines", FWHM))
+        spectra = noisy()
+        A = assemble(spectra, INSIDE; rest = REST, fwhm)
+        @test eltype(rowvals(A)) == Int32
+        needed = nnz(A) * (sizeof(Float64) + sizeof(Int32)) + (size(A, 2) + 1) * sizeof(Int32)
+        @test Base.summarysize(A) < 8 / 7 * needed + 1024
+        @test all(within(spectra, INSIDE, A, fwhm))
+    end
+
+    @testset "center" begin
+        center = (0.0, -150.0)
+        moved = Cartesian(1000; spacing = 20, center = (0u"km/s", -150u"km/s"))
+        @test moved[51, 51] == center
+        @test area(moved, 1) == area(GRID, 1)
+        rim = InsideOut(2000; spacing = 40, center)
+        @test rim[51, 76] == (0.0, 850.0)
+        # A spot keeps its true velocity whatever the center of the grid.
+        spectra = simulate(; sigma = hypot(SIGMA, 100 / (2 * sqrt(2 * log(2)))))
+        for grid in (moved, InsideOut(2000; spacing = 40, center))
+            image = spot.(vec(collect(grid)))
+            A = assemble(spectra, grid; rest = REST, fwhm = 100)
+            @test A * image ≈ flux(spectra) rtol = 0.02
+        end
+    end
+
+    @testset "inside-out geometry" begin
+        @test size(INSIDE) == (101, 101)
+        @test INSIDE[51, 51] == (2000.0, 0.0)
+        @test INSIDE[51, 76] == (0.0, 1000.0)
+        @test INSIDE[26, 51] == (-1000.0, 0.0)
+        @test INSIDE[1, 1] == (0.0, 0.0)
+        @test area(INSIDE, 1, 1) == 0
+        @test area(INSIDE, 51, 76) ≈ 40^2 rtol = 1e-3
+        @test area(INSIDE, 51, 91) ≈ 40^2 * (2000 - 1600) / 1600 rtol = 1e-3
+        # The middle pixel, where the area per unit of the plane diverges.
+        @test area(INSIDE, 51, 51) ≈ 2000 * 40 * 4 * log(1 + sqrt(2)) - 40^2 rtol = 1e-10
+        @test sum(area(INSIDE, k) for k in 1:length(INSIDE)) ≈ π * 2000^2 rtol = 1e-3
+        for k in (CartesianIndex(51, 51), CartesianIndex(30, 70))
+            cell = points(INSIDE, k[1], k[2])
+            @test length(cell) == 9
+            @test sum(last, cell) ≈ area(INSIDE, k[1], k[2])
+        end
+        @test points(GRID, 1) == ((GRID[1], area(GRID, 1)),)
+        @test length(points(InsideOut(2000; spacing = 40, samples = 5), 1)) == 25
+        @test_throws ArgumentError InsideOut(2000; spacing = 40, samples = 0)
+    end
+
+    @testset "plane" begin
+        grid = InsideOut(2000; spacing = 40, center = (0, -150))
+        @test all(plane(grid, 30, 70) .≈ (grid.axis[30], grid.axis[70]))
+        @test all(plane(grid, grid[30, 70]) .≈ plane(grid, 30, 70))
+        @test plane(grid, (0, -150)) == (2000.0, 0.0)
+        @test plane(grid, (0u"km/s", 2850u"km/s")) == (0.0, 0.0)
+        @test plane(GRID, (300u"km/s", -500)) == SPOT
+        @test plane(GRID, 1, 2) == GRID[1, 2]
+    end
+
+    @testset "inside-out back-projection" begin
+        t = reconstruct(BackProjection(), simulate(), INSIDE; rest = REST)
+        @test all(isfinite, t)
+        @test all(iszero, t[k] for k in eachindex(t) if iszero(area(INSIDE, k)))
+        value, index = findmax(t)
+        @test hypot((INSIDE[index] .- SPOT)...) <= 40
+        @test value ≈ PEAK rtol = 5e-2
+    end
+
+    @testset "flux of a tomogram" begin
+        t = recover(simulate())
+        @test flux(t) == 400 .* t
+        near = [i for i in eachindex(t) if hypot((GRID[i] .- SPOT)...) < 4 * SIGMA]
+        @test sum(flux(t)[near]) ≈ FLUX rtol = 5e-2
+    end
+
+    @testset "inside-out default image" begin
+        sizes = [area(INSIDE, i, j) for i in axes(INSIDE, 1), j in axes(INSIDE, 2)]
+        inside = sizes .> 0
+        default = similar(sizes)
+        image = float.(rand(MersenneTwister(4), size(INSIDE)...))
+        estimate!(default, Uniform(), image, INSIDE)
+        @test all(≈(sum(sizes .* image) / sum(sizes)), default)
+        # An equal flux in every pixel is left as it is.
+        even = ifelse.(inside, 1 ./ sizes, 0.0)
+        estimate!(default, Smooth(200), even, INSIDE)
+        @test default[inside] ≈ even[inside]
+        @test all(iszero, default[.!inside])
+    end
+
+    @testset "inside-out maximum entropy with $(nameof(typeof(prior)))" for prior in (Smooth(200), Uniform())
+        spectra = noisy()
+        grid = InsideOut(800; spacing = 40)
+        t = reconstruct(MaximumEntropy(), spectra, grid; rest = REST, fwhm = FWHM, prior)
+        @test chisq(spectra, assemble(spectra, grid; rest = REST, fwhm = FWHM) * vec(t)) ≈ 1 rtol = 0.02
+        @test minimum(t) >= 0
+        pixels = flux(t)
+        for (vx, vy, width, total) in SPOTS
+            near = [i for i in eachindex(t) if pixels[i] > 0 && hypot((grid[i] .- (vx, vy))...) < 2.5 * width]
+            @test sum(pixels[near]) ≈ total rtol = 0.15
+            centre = (sum(pixels[i] * grid[i][1] for i in near), sum(pixels[i] * grid[i][2] for i in near))
+            @test hypot((centre ./ sum(pixels[near]) .- (vx, vy))...) <= 60
+        end
     end
 
     @testset "index type" begin

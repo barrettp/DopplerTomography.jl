@@ -38,11 +38,16 @@ function deposit!(column, bins, center, sigma, weight)
     return range
 end
 
-# The most entries that one column of the matrix can have.
-function capacity(data, sigma)
+# The most entries that the column of a pixel made of `cell` points can have.
+function capacity(data, sigma, cell)
+    all(point -> iszero(last(point)), cell) && return 0
+    low = minimum(p -> first(p)[1], cell), minimum(p -> first(p)[2], cell)
+    high = maximum(p -> first(p)[1], cell), maximum(p -> first(p)[2], cell)
+    extent = hypot(high[1] - low[1], high[2] - low[2])
     return sum(data) do bins
         span = 2 * (CUTOFF * sigma + bins.widest)
-        touched = iszero(sigma) ? 2.0 : span / bins.narrowest + 1
+        single = iszero(sigma) ? 2.0 : span / bins.narrowest + 1
+        touched = min(length(cell) * single, single + extent / bins.narrowest + 1)
         floor(Int, min(length(bins.v), length(bins.angles) * touched))
     end
 end
@@ -55,16 +60,20 @@ function build(::Type{T}, ::Type{I}, data, grid, systemic, sigma, entries) where
     rows = sizehint!(I[], entries)
     values = sizehint!(T[], entries)
     column = zeros(T, maximum(bins -> length(bins.v), data))
-    for (j, (vx, vy)) in enumerate(grid)
+    for j in 1:length(grid)
         colptr[j] = length(values) + 1
+        cell = points(grid, j)
         offset = 0
         for bins in data
             low, high = length(bins.v) + 1, 0
-            weight = area(grid, j) / length(bins.angles)
-            for (s, c) in bins.angles
-                touched = deposit!(column, bins, systemic - vx * c + vy * s, sigma, weight)
-                isempty(touched) && continue
-                low, high = min(low, first(touched)), max(high, last(touched))
+            for ((vx, vy), share) in cell
+                iszero(share) && continue
+                weight = share / length(bins.angles)
+                for (s, c) in bins.angles
+                    touched = deposit!(column, bins, systemic - vx * c + vy * s, sigma, weight)
+                    isempty(touched) && continue
+                    low, high = min(low, first(touched)), max(high, last(touched))
+                end
             end
             for k in low:high
                 iszero(column[k]) && continue
@@ -103,7 +112,7 @@ function assemble(spectra::AbstractVector{<:AbstractSpectrum}, grid::Grid;
     data = [prepare(spectrum; rest, subsamples) for spectrum in spectra]
     T = float(promote_type(eltype(first(grid)), eltype(first(data).v)))
     sigma = bare(fwhm, KMS) / WIDTH
-    entries = length(grid) * capacity(data, sigma)
+    entries = sum(j -> capacity(data, sigma, points(grid, j)), 1:length(grid))
     I = indextype(entries, sum(bins -> length(bins.v), data))
     return build(T, I, data, grid, bare(systemic, KMS), sigma, entries)
 end
