@@ -83,7 +83,7 @@ function reconstruct(::BackProjection, spectra::AbstractVector{<:AbstractSpectru
     omitted = length(spectra) - length(used)
     omitted > 0 && @warn "back-projection: leaving out $omitted spectra with every point masked"
     profiles = reduce(vcat, [filtered(spectra[k], good[k], units; rest, window) for k in used])
-    A = assemble(spectra[used], grid; rest, systemic, subsamples = 1)
+    A = Threaded(assemble(spectra[used], grid; rest, systemic, subsamples = 1))
     # 2π times the phase step, 0.5 / N.
     smeared = (π / length(used)) .* (A' * profiles)
     values = reshape(smeared, size(grid)) ./ [area(grid, j) for j in LinearIndices(grid)]

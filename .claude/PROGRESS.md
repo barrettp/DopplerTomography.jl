@@ -1,21 +1,23 @@
 # Progress
 
 ## Done
-- 2026-12-29: reviewed the standard (direct) Doppler tomography papers.
-- 2026-12-29: built grid, tomogram, SpectrumBase input, sparse projection (assemble) and
-  filtered back-projection (reconstruct). Julia 1.11 not tested locally; no real data.
-- 2026-12-29: built maximum entropy (entropy.jl); README example run.
-- 2026-12-29: fixed NaN samples in back-projection. 88 tests pass on 1.13.6.
-- 2026-12-29: opened PR 1 (branch tomography -> main). GitHub's main had an unrelated
-  initial commit, merged into the branch. Merge with a merge commit, not squash.
+- 2026-12-29: paper review; grid, spectra input, assemble, back-projection, maximum
+  entropy, NaN masking. PRs 1-3 merged (merge commits); CI on main passed. No real data.
+- 2026-12-29: benchmarked, then (branch performance, PR to main) threaded products
+  (threads.jl), Int32 matrix reserved, value before ustrip. 139 tests on 1.13.6, 1.12.7.
+
+## Performance (101x101, 40 spectra, 301 bins, fwhm 100; M4)
+- assemble 229 -> 148 ms, 884 -> 169 MiB. MEM was 5.4 s (Smooth), 7.1 s (Uniform);
+  with 14 threads 2.5 s, 3.4 s on a loaded machine (1.6 s, 2.0 s in a quieter trial).
+  Re-time when the machine is idle.
+- ustrip.() of Measurements allocates per sample. sizehint! will not shrink by <= 1/8.
 
 ## Masked points (flux or uncertainty not finite; `usable` in spectra.jl)
 - MEM gives them zero weight. Back-projection interpolates them in velocity (zero
   beyond the outermost good points) and leaves out fully masked spectra, warning.
 
 ## Open issues
-- MEM cost on 40 spectra of 301 bins, fwhm 100: 101x101 7 s, 201x201 26 s and a
-  1.2 GB matrix.
+- 201x201 maps are heavy (26 s and a 1.2 GB matrix before these changes).
 - UVOIRSpectra.jl: set aside for now (2026-12-29).
 
 ## Next

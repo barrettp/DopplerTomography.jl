@@ -4,6 +4,7 @@ version = "1.0.0-DEV"
 authors = ["Paul Barrett <pebarrett@gmail.com> and contributors"]
 
 [deps]
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 Measurements = "eff96d63-e80a-5855-80a2-b1b0885c5ab7"
 NLSolversBase = "d41bc354-129a-5804-8e4c-c37616107c6c"
 Optim = "429524aa-4258-5aef-a3af-852621145aeb"
@@ -16,6 +17,7 @@ Unitful = "1986cc42-f94f-5a68-af5c-568840ba703d"
 SpectrumBase = {rev = "50b6eca532126f52bfea6dffd0efc550412b2a0d", url = "https://github.com/JuliaAstro/SpectrumBase.jl"}
 
 [compat]
+LinearAlgebra = "1.11"
 Measurements = "2.12"
 NLSolversBase = "8"
 Optim = "2"

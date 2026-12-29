@@ -32,6 +32,9 @@ quick = reconstruct(BackProjection(), spectra, grid; rest)
 
 ## Methods
 
+Start Julia with threads (`julia -t auto`) and `reconstruct` shares its matrix
+products between them, which mostly speeds up maximum entropy.
+
 `MaximumEntropy()` needs an uncertainty on every flux and `fwhm`, the width of the
 line profile from one point (the instrumental resolution at least). It fits to a
 reduced χ² of `target = 1` with a default image `prior = Smooth(200)` (FWHM in km/s)
