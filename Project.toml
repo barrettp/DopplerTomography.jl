@@ -1,0 +1,13 @@
+name = "DopplerTomography"
+uuid = "77270a2d-8c8b-4bf1-8376-3a96730ed034"
+authors = ["Paul Barrett <pebarrett@gmail.com> and contributors"]
+version = "1.0.0-DEV"
+
+[compat]
+julia = "1.10.10"
+
+[extras]
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["Test"]
