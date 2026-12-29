@@ -1,10 +1,25 @@
 name = "DopplerTomography"
 uuid = "77270a2d-8c8b-4bf1-8376-3a96730ed034"
-authors = ["Paul Barrett <pebarrett@gmail.com> and contributors"]
 version = "1.0.0-DEV"
+authors = ["Paul Barrett <pebarrett@gmail.com> and contributors"]
+
+[deps]
+Measurements = "eff96d63-e80a-5855-80a2-b1b0885c5ab7"
+SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
+SpecialFunctions = "276daf66-3868-5448-9aa4-cd146d93841b"
+SpectrumBase = "391af1a9-06f1-59d3-8d21-0be089654739"
+Unitful = "1986cc42-f94f-5a68-af5c-568840ba703d"
+
+[sources]
+SpectrumBase = {rev = "50b6eca532126f52bfea6dffd0efc550412b2a0d", url = "https://github.com/JuliaAstro/SpectrumBase.jl"}
 
 [compat]
-julia = "1.10.10"
+Measurements = "2.12"
+SparseArrays = "1.11"
+SpecialFunctions = "2"
+SpectrumBase = "0.1.0"
+Unitful = "1"
+julia = "1.11"
 
 [extras]
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
