@@ -19,7 +19,7 @@ abstract type Prior end
 """
     Uniform()
 
-A flat default with the mean of the map.
+A flat default with the mean of the map, weighted by pixel area.
 """
 struct Uniform <: Prior end
 
@@ -27,7 +27,8 @@ struct Uniform <: Prior end
     Smooth(fwhm)
 
 A default that is the map blurred by a Gaussian of width `fwhm` in km/s, so that
-the data alone fix the structure on larger scales.
+the data alone fix the structure on larger scales. On an [`InsideOut`](@ref) grid
+the flux in each pixel is blurred on the inside-out plane.
 """
 struct Smooth{T} <: Prior
     fwhm::T
@@ -38,7 +39,10 @@ end
 
 Fill `default` with the default image that `prior` derives from `image`.
 """
-estimate!(default, ::Uniform, image, grid::Grid) = fill!(default, sum(image) / length(image))
+function estimate!(default, ::Uniform, image, grid::Grid)
+    sizes = reshape(areas(grid), size(grid))
+    return fill!(default, sum(sizes .* image) / sum(sizes))
+end
 
 function blur(axis, sigma)
     kernel = [exp(-((a - b) / sigma)^2 / 2) for a in axis, b in axis]
@@ -48,6 +52,17 @@ end
 function estimate!(default, prior::Smooth, image, grid::Cartesian)
     sigma = bare(prior.fwhm, KMS) / WIDTH
     default .= blur(grid.vx, sigma) * image * transpose(blur(grid.vy, sigma))
+    return default
+end
+
+function estimate!(default, prior::Smooth, image, grid::InsideOut)
+    sigma = bare(prior.fwhm, KMS) / WIDTH
+    sizes = reshape(areas(grid), size(grid))
+    inside = sizes .> 0
+    kernel = blur(grid.axis, sigma)
+    total = kernel * (sizes .* image) * transpose(kernel)
+    covered = kernel * inside * transpose(kernel)
+    default .= ifelse.(inside, total ./ covered ./ sizes, zero(eltype(default)))
     return default
 end
 
@@ -92,15 +107,18 @@ The map of greatest entropy among those that fit the data to a chosen χ²
 """
 struct MaximumEntropy <: Inversion end
 
-# Minimise χ²·N/2 - weight·entropy. The variable is √I, which keeps the map
-# positive and makes the curvature of the entropy nearly uniform.
-function solve(A, data, weights, default, weight, image; iterations)
+# Minimise χ²·N/2 - weight·entropy. The unknown is the flux in each pixel, in units of
+# the flux of a pixel of typical area at unit intensity; `scale` turns it back into
+# intensity. The variable is its square root, which keeps the map positive and makes
+# the curvature of the entropy nearly uniform.
+function solve(A, scale, data, weights, default, weight, image; iterations)
     tiny = floatmin(eltype(image))
     function objective!(value, gradient, root)
         trial = abs2.(root) .+ tiny
-        residual = A * trial .- data
+        residual = A * (scale .* trial) .- data
         if gradient !== nothing
-            gradient .= 2 .* root .* (A' * (weights .* residual) .+ weight .* log.(trial ./ default))
+            slope = scale .* (A' * (weights .* residual))
+            gradient .= 2 .* root .* (slope .+ weight .* log.(trial ./ default))
         end
         value === nothing && return nothing
         return sum(weights .* abs2.(residual)) / 2 - weight * entropy(trial, default)
@@ -113,19 +131,26 @@ end
 # Vary the entropy weight until the fit reaches the target and the map, which the
 # default follows, stops changing.
 function search(A, data, weights, grid, prior; target, steps, iterations)
-    image = ones(eltype(A), length(grid))
-    misfit(A * image, data, weights) <= target && return image
+    sizes = areas(grid)
+    # Areas relative to their mean, all one on a grid of equal pixels. Empty pixels stay zero.
+    shares = sizes ./ (sum(sizes) / count(>(0), sizes))
+    scale = map(share -> iszero(share) ? share : inv(share), shares)
+    flat = ones(eltype(A), length(grid))
+    misfit(A * flat, data, weights) <= target && return flat .* (shares .> 0)
+    pixels = shares .* flat
+    image = scale .* pixels
     default = similar(image)
-    first_weight = maximum(abs, A' * (weights .* (A * image .- data)))
+    first_weight = maximum(abs, scale .* (A' * (weights .* (A * image .- data))))
     weight, slope = first_weight, 1.0
     previous = nothing
     fit = Inf
     for _ in 1:steps
         estimate!(reshape(default, size(grid)), prior, reshape(image, size(grid)), grid)
-        default .= max.(default, floatmin(eltype(default)))
-        next = solve(A, data, weights, default, weight, image; iterations)
-        change = maximum(abs, next .- image) / maximum(next)
-        image = next
+        level = max.(shares .* default, floatmin(eltype(default)))
+        next = solve(A, scale, data, weights, level, weight, pixels; iterations)
+        change = maximum(abs, next .- pixels) / maximum(next)
+        pixels = next
+        image = scale .* pixels
         fit = misfit(A * image, data, weights)
         miss = log(fit / target)
         abs(miss) <= MATCH && change <= CHANGE && return image

@@ -13,9 +13,9 @@ using SpecialFunctions: erf
 using SpectrumBase: SpectrumBase, AbstractSpectrum, SingleSpectrum, spectral_axis, flux_axis, meta
 using Unitful: Unitful, Quantity, Units, unit, ustrip, @u_str
 
-export Grid, Cartesian, Tomogram, Inversion, BackProjection, MaximumEntropy
+export Grid, Cartesian, InsideOut, Tomogram, Inversion, BackProjection, MaximumEntropy
 export Prior, Uniform, Smooth
-export area, velocity, flux, assemble, sharpen, reconstruct, estimate!, entropy, chisq
+export area, points, plane, velocity, flux, assemble, sharpen, reconstruct, estimate!, entropy, chisq
 
 include("grid.jl")
 include("tomogram.jl")

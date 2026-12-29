@@ -86,6 +86,6 @@ function reconstruct(::BackProjection, spectra::AbstractVector{<:AbstractSpectru
     A = Threaded(assemble(spectra[used], grid; rest, systemic, subsamples = 1))
     # 2π times the phase step, 0.5 / N.
     smeared = (π / length(used)) .* (A' * profiles)
-    values = reshape(smeared, size(grid)) ./ [area(grid, j) for j in LinearIndices(grid)]
+    values = reshape(map((x, a) -> iszero(a) ? zero(x) : x / a, smeared, areas(grid)), size(grid))
     return Tomogram(values, grid, units / KMS)
 end

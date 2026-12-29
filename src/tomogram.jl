@@ -15,3 +15,11 @@ Base.IndexStyle(::Type{<:Tomogram}) = IndexLinear()
 Base.getindex(tomogram::Tomogram, i::Int) = tomogram.values[i]
 
 Unitful.unit(tomogram::Tomogram) = tomogram.unit
+
+"""
+    flux(tomogram)
+
+Line flux in each pixel: the map times the pixel areas, in `unit(tomogram)` × (km/s)².
+On an [`InsideOut`](@ref) grid this is the brightness that Kotze et al. display.
+"""
+flux(tomogram::Tomogram) = tomogram.values .* reshape(areas(tomogram.grid), size(tomogram))
