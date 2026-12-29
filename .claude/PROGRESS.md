@@ -6,15 +6,26 @@
   filtered back-projection (reconstruct). 38 tests pass on 1.13.6 and 1.12.7.
   Committed on main, not pushed. Julia 1.11 not tested locally; no real data tried.
 
+- 2026-12-29: built maximum entropy (entropy.jl). 74 tests pass on 1.13.6 and 1.12.7;
+  README example run. Committed on main, not pushed.
+
 ## Open issues
-- One NaN flux sample makes the whole back-projected map NaN. Not fixed.
+- One NaN flux sample makes the whole back-projected map NaN. Not fixed (MEM masks it).
+- MEM cost on 40 spectra of 301 bins, fwhm 100: 101x101 7 s, 201x201 26 s and a
+  1.2 GB matrix.
 - UVOIRSpectra.jl: set aside for now (2026-12-29).
 
 ## Next
-- Maximum entropy: MaximumEntropy <: Inversion; Prior (Uniform, Smooth), estimate!,
-  entropy, chisq. Optim L-BFGS on log intensity, Skilling's entropy, target chi^2.
-  Errors come from Measurements uncertainties; masked points need infinite error.
 - Later: inside-out grid (Kotze et al.), blends, modulation, bootstrap, FITS, plots.
+
+## Maximum entropy
+- L-BFGS on sqrt(intensity). Tried log intensity (the plan): still 87% of peak off in
+  some pixel after 500 iterations; sqrt converged in 163. A diagonal preconditioner
+  on log converged but was 4x slower.
+- The entropy weight is searched until chi^2 = target (1%) and the map changes < 1%
+  (the Smooth default follows the map). Flux is rescaled by the best flat map first.
+- Errors: Measurements uncertainties; Inf error or NaN flux/error masks a point.
+- Optim 2: only_fg! comes from NLSolversBase (a direct dependency).
 
 ## Decisions
 - Input: vector of SingleSpectrum, metadata phase (required) and exposure, in cycles.

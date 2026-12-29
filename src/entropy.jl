@@ -1,0 +1,170 @@
+const BLUR = 200.0          # FWHM in km/s of the standard smooth default
+const STEPS = 40            # most values of the entropy weight to try
+const ITERATIONS = 1000     # most L-BFGS iterations for one weight
+const HISTORY = 20          # L-BFGS memory
+const PRECISION = 1e-10     # relative change of the objective that ends a solution
+const MATCH = 0.01          # allowed relative miss of the target χ²
+const CHANGE = 0.01         # allowed last change of the map, relative to its peak
+const LEAP = log(5.0)       # largest step in the logarithm of the weight
+const SLOPES = (0.1, 2.0)   # range of d(ln χ²) / d(ln weight)
+const FLOOR = 1e-8          # smallest weight, relative to the first
+
+"""
+    Prior
+
+The default image of maximum entropy: what the map would be with no data.
+"""
+abstract type Prior end
+
+"""
+    Uniform()
+
+A flat default with the mean of the map.
+"""
+struct Uniform <: Prior end
+
+"""
+    Smooth(fwhm)
+
+A default that is the map blurred by a Gaussian of width `fwhm` in km/s, so that
+the data alone fix the structure on larger scales.
+"""
+struct Smooth{T} <: Prior
+    fwhm::T
+end
+
+"""
+    estimate!(default, prior, image, grid)
+
+Fill `default` with the default image that `prior` derives from `image`.
+"""
+estimate!(default, ::Uniform, image, grid::Grid) = fill!(default, sum(image) / length(image))
+
+function blur(axis, sigma)
+    kernel = [exp(-((a - b) / sigma)^2 / 2) for a in axis, b in axis]
+    return kernel ./ sum(kernel; dims = 2)
+end
+
+function estimate!(default, prior::Smooth, image, grid::Cartesian)
+    sigma = bare(prior.fwhm, KMS) / WIDTH
+    default .= blur(grid.vx, sigma) * image * transpose(blur(grid.vy, sigma))
+    return default
+end
+
+# Entropy of one pixel, after Skilling: zero at the default, negative elsewhere.
+gain(i, q) = iszero(i) ? -q : i - q - i * log(i / q)
+
+"""
+    entropy(image, default)
+
+Entropy `Σ I - q - I ln(I/q)` of a positive image relative to its default.
+"""
+entropy(image, default) = sum(Base.broadcasted(gain, image, default))
+
+# Data and inverse variances; points that are not finite are masked with weight zero.
+function observations(spectra)
+    units = fluxunit(spectra)
+    data = flux(spectra)
+    errors = reduce(vcat, [ascending(spectrum, Measurements.uncertainty.(ustrip.(units, flux_axis(spectrum))))
+                           for spectrum in spectra])
+    any(iszero, errors) && throw(ArgumentError(
+        "every flux needs an uncertainty: attach them with `flux .± errors`; an infinite one masks a point"))
+    good = isfinite.(data) .& .!isnan.(errors)
+    weights = ifelse.(good, inv.(errors) .^ 2, zero(eltype(errors)))
+    all(iszero, weights) && throw(ArgumentError("all points are masked"))
+    return ifelse.(good, data, zero(eltype(data))), weights
+end
+
+misfit(model, data, weights) = sum(weights .* abs2.(model .- data)) / count(!iszero, weights)
+
+"""
+    chisq(spectra, model)
+
+Reduced χ² of `model`, ordered as `flux(spectra)`, over the unmasked points.
+"""
+chisq(spectra::AbstractVector{<:AbstractSpectrum}, model::AbstractVector) =
+    misfit(model, observations(spectra)...)
+
+"""
+    MaximumEntropy <: Inversion
+
+The map of greatest entropy among those that fit the data to a chosen χ²
+(Marsh & Horne 1988).
+"""
+struct MaximumEntropy <: Inversion end
+
+# Minimise χ²·N/2 - weight·entropy. The variable is √I, which keeps the map
+# positive and makes the curvature of the entropy nearly uniform.
+function solve(A, data, weights, default, weight, image; iterations)
+    tiny = floatmin(eltype(image))
+    function objective!(value, gradient, root)
+        trial = abs2.(root) .+ tiny
+        residual = A * trial .- data
+        if gradient !== nothing
+            gradient .= 2 .* root .* (A' * (weights .* residual) .+ weight .* log.(trial ./ default))
+        end
+        value === nothing && return nothing
+        return sum(weights .* abs2.(residual)) / 2 - weight * entropy(trial, default)
+    end
+    options = Options(; iterations, f_reltol = PRECISION, g_abstol = 0.0, show_warnings = false)
+    result = optimize(only_fg!(objective!), sqrt.(image), LBFGS(m = HISTORY), options)
+    return abs2.(minimizer(result))
+end
+
+# Vary the entropy weight until the fit reaches the target and the map, which the
+# default follows, stops changing.
+function search(A, data, weights, grid, prior; target, steps, iterations)
+    image = ones(eltype(A), length(grid))
+    misfit(A * image, data, weights) <= target && return image
+    default = similar(image)
+    first_weight = maximum(abs, A' * (weights .* (A * image .- data)))
+    weight, slope = first_weight, 1.0
+    previous = nothing
+    fit = Inf
+    for _ in 1:steps
+        estimate!(reshape(default, size(grid)), prior, reshape(image, size(grid)), grid)
+        default .= max.(default, floatmin(eltype(default)))
+        next = solve(A, data, weights, default, weight, image; iterations)
+        change = maximum(abs, next .- image) / maximum(next)
+        image = next
+        fit = misfit(A * image, data, weights)
+        miss = log(fit / target)
+        abs(miss) <= MATCH && change <= CHANGE && return image
+        if previous !== nothing && !(weight ≈ previous.weight)
+            slope = clamp((miss - previous.miss) / log(weight / previous.weight), SLOPES...)
+        end
+        previous = (; weight, miss)
+        weight = max(weight * exp(clamp(-miss / slope, -LEAP, LEAP)), FLOOR * first_weight)
+    end
+    @warn "maximum entropy stopped at χ² = $(round(fit; sigdigits = 4)), not the target $target; " *
+          "check the uncertainties, and that the grid spacing is not coarser than `fwhm` or the velocity bins"
+    return image
+end
+
+"""
+    reconstruct(MaximumEntropy(), spectra, grid; rest, fwhm, systemic = 0,
+                prior = Smooth(200), target = 1)
+
+Maximum entropy map of the line emission on `grid`. The spectra must be continuum
+subtracted and their fluxes must carry uncertainties (`flux .± errors`). A point
+with an infinite uncertainty, or a flux or uncertainty that is NaN, is masked.
+
+`fwhm` is the width of the line profile from one point, instrument included, and
+`target` is the reduced χ² to reach; a warning is given if it is not reached.
+`prior` chooses the default image. `steps` and `iterations` limit the work. See
+[`assemble`](@ref) for the metadata and the other keywords.
+"""
+function reconstruct(::MaximumEntropy, spectra::AbstractVector{<:AbstractSpectrum}, grid::Grid;
+                     rest, fwhm, systemic = 0, subsamples = SUBSAMPLES, prior = Smooth(BLUR),
+                     target = 1, steps = STEPS, iterations = ITERATIONS)
+    data, weights = observations(spectra)
+    A = assemble(spectra, grid; rest, systemic, fwhm, subsamples)
+    # Work in units of the flat map that fits best, whatever the flux units are.
+    flat = A * ones(eltype(A), length(grid))
+    level = sum(weights .* data .* flat) / sum(weights .* abs2.(flat))
+    level > 0 || throw(ArgumentError(
+        "the line flux is not positive; maximum entropy needs emission above the continuum"))
+    image = search(A, data ./ level, weights .* level^2, grid, prior; target, steps, iterations)
+    values = reshape(level .* image, size(grid))
+    return Tomogram(values, grid, fluxunit(spectra) / KMS)
+end

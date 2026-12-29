@@ -3,30 +3,43 @@
 [![Build Status](https://github.com/barrettp/DopplerTomography.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/barrettp/DopplerTomography.jl/actions/workflows/CI.yml?query=branch%3Amain)
 
 Maps of line emission in velocity space from phase-resolved spectra of binary stars.
-So far it does filtered back-projection; maximum entropy is not yet implemented.
-Julia 1.11 or later is required.
+It does filtered back-projection and maximum entropy. Julia 1.11 or later is required.
 
 ## Usage
 
 Each exposure is a [SpectrumBase](https://github.com/JuliaAstro/SpectrumBase.jl)
 spectrum, continuum subtracted, with its orbital `phase` (in cycles, zero when the
 donor is nearest the observer) and optionally its `exposure` length, also in cycles.
-The wavelength bins must be evenly spaced in velocity.
 
 ```julia
-using DopplerTomography, SpectrumBase, Unitful
+using DopplerTomography, Measurements, SpectrumBase, Unitful
 
-# wave: wavelengths in angstrom; observations: (values, phase, exposure) per spectrum.
-# Units are optional, but SpectrumBase wants them on both axes or on neither.
-spectra = [spectrum(wave, values; phase, exposure)
-           for (values, phase, exposure) in observations]
+# wave: wavelengths in angstrom; observations: (values, errors, phase, exposure) per
+# spectrum. Units are optional, but SpectrumBase wants them on both axes or on neither.
+spectra = [spectrum(wave, values .± errors; phase, exposure)
+           for (values, errors, phase, exposure) in observations]
 grid = Cartesian(2000u"km/s"; spacing = 20u"km/s")
+rest = 6562.8u"angstrom"
 
-tomogram = reconstruct(BackProjection(), spectra, grid; rest = 6562.8u"angstrom")
+tomogram = reconstruct(MaximumEntropy(), spectra, grid; rest, fwhm = 80u"km/s")
 
-A = assemble(spectra, grid; rest = 6562.8u"angstrom", fwhm = 80u"km/s")
+A = assemble(spectra, grid; rest, fwhm = 80u"km/s")
 model = A * vec(tomogram)   # predicted spectra, comparable with flux(spectra)
+chisq(spectra, model)       # reduced chi squared of the fit
+
+quick = reconstruct(BackProjection(), spectra, grid; rest)
 ```
+
+## Methods
+
+`MaximumEntropy()` needs an uncertainty on every flux and `fwhm`, the width of the
+line profile from one point (the instrumental resolution at least). It fits to a
+reduced χ² of `target = 1` with a default image `prior = Smooth(200)` (FWHM in km/s)
+or `Uniform()`. An infinite or NaN uncertainty, or a NaN flux, masks a point. Keep
+the grid spacing no coarser than `fwhm`.
+
+`BackProjection()` is much faster and ignores the uncertainties. The wavelength bins
+must be evenly spaced in velocity, and it does not mask: one NaN spoils the map.
 
 `tomogram[i, j]` is the line flux per km/s at velocity `grid[i, j] = (vx, vy)`, with `vx`
 pointing from the accretor to the donor and `vy` along the donor's motion.

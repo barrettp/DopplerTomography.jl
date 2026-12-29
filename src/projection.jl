@@ -80,7 +80,8 @@ over `subsamples` phases.
 
 `rest` is the rest wavelength of the line, `systemic` the systemic velocity and
 `fwhm` the width of the Gaussian line profile from one point, instrument included.
-With `fwhm = 0` a point is split linearly between the two nearest bins.
+With `fwhm = 0` a point is split linearly between the two nearest bins, and bins
+are then left empty if the grid spacing is coarser than them.
 """
 function assemble(spectra::AbstractVector{<:AbstractSpectrum}, grid::Grid;
                   rest, systemic = 0, fwhm = 0, subsamples = SUBSAMPLES)

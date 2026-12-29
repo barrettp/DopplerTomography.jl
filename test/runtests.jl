@@ -1,5 +1,6 @@
 using DopplerTomography
 using Measurements
+using Random
 using SpectrumBase
 using Test
 using Unitful
@@ -30,6 +31,35 @@ moment(v, f, order) = sum(f .* v .^ order) / sum(f)
 variance(v, f) = moment(v, f, 2) - moment(v, f, 1)^2
 
 recover(spectra; kwargs...) = reconstruct(BackProjection(), spectra, GRID; rest = REST, kwargs...)
+
+# Noisy spectra of three spots, seen with an instrumental width.
+const SPOTS = [(280.0, -480.0, 80.0, 1000.0), (0.0, 360.0, 80.0, 600.0), (-400.0, 120.0, 120.0, 800.0)]
+const COARSE = -1200:20.0:1200
+const FWHM = 60.0
+const NOISE = 0.2
+const PIXELS = Cartesian(800; spacing = 40)
+
+exact(phase) = sum(
+    total .* gauss.(COARSE, -vx * cospi(2 * phase) + vy * sinpi(2 * phase),
+                    hypot(width, FWHM / (2 * sqrt(2 * log(2)))))
+    for (vx, vy, width, total) in SPOTS)
+
+function noisy(; scale = 1.0, units = 1, spoil = (values, errors) -> nothing)
+    rng = MersenneTwister(1)
+    return map((0:19) ./ 20) do phase
+        values = exact(phase) .+ NOISE .* randn(rng, length(COARSE))
+        errors = fill(NOISE, length(COARSE))
+        spoil(values, errors)
+        measured = (scale .* values) .± (scale .* errors)
+        units == 1 && return spectrum(wavelength(COARSE), measured; phase)
+        return spectrum(wavelength(COARSE) .* u"angstrom", measured .* units; phase)
+    end
+end
+
+maxent(spectra; kwargs...) =
+    reconstruct(MaximumEntropy(), spectra, PIXELS; rest = REST, fwhm = FWHM, kwargs...)
+
+fit(spectra, map) = chisq(spectra, assemble(spectra, PIXELS; rest = REST, fwhm = FWHM) * vec(map))
 
 @testset "DopplerTomography.jl" begin
     @testset "grid" begin
@@ -152,5 +182,76 @@ recover(spectra; kwargs...) = reconstruct(BackProjection(), spectra, GRID; rest 
         gapped = [spectrum(spectral_axis(s)[keep], flux_axis(s)[keep]; phase = s.phase) for s in plain]
         @test size(assemble(gapped, GRID; rest = REST), 1) == length(flux(gapped))
         @test_throws ArgumentError recover(gapped)
+    end
+
+    @testset "entropy" begin
+        default = [1.0, 2.0, 3.0]
+        @test entropy(default, default) == 0
+        @test entropy(2 .* default, default) < 0
+        @test entropy(default ./ 2, default) < 0
+        @test entropy([0.0, 1.0], [2.0, 1.0]) == -2
+    end
+
+    @testset "default image" begin
+        image = zeros(size(GRID))
+        image[51, 51] = 1
+        default = similar(image)
+        @test all(==(1 / length(GRID)), estimate!(default, Uniform(), image, GRID))
+        @test estimate!(default, Smooth(200), fill(3.0, size(GRID)), GRID) ≈ fill(3.0, size(GRID))
+        estimate!(default, Smooth(200u"km/s"), image, GRID)
+        sigma = 200 / (2 * sqrt(2 * log(2)))
+        @test sum(default) ≈ 1 rtol = 1e-3
+        @test variance(GRID.vx, vec(sum(default; dims = 2))) ≈ sigma^2 rtol = 1e-2
+    end
+
+    @testset "chisq" begin
+        spectra = noisy()
+        @test chisq(spectra, flux(spectra) .+ 2 * NOISE) ≈ 4
+        @test chisq(spectra, reduce(vcat, exact.((0:19) ./ 20))) ≈ 1 rtol = 0.1
+    end
+
+    @testset "maximum entropy with $(nameof(typeof(prior)))" for prior in (Smooth(200), Uniform())
+        spectra = noisy()
+        t = maxent(spectra; prior)
+        @test fit(spectra, t) ≈ 1 rtol = 0.02
+        @test minimum(t) >= 0
+        for (vx, vy, width, total) in SPOTS
+            near = [i for i in eachindex(t) if hypot((PIXELS[i] .- (vx, vy))...) < 2.5 * width]
+            @test hypot((PIXELS[near[argmax(t[near])]] .- (vx, vy))...) <= 60
+            @test sum(t[near]) * area(PIXELS, 1) ≈ total rtol = 0.15
+        end
+    end
+
+    @testset "target" begin
+        spectra = noisy()
+        @test fit(spectra, maxent(spectra; target = 2)) ≈ 2 rtol = 0.02
+        @test_logs (:warn, r"not the target") maxent(spectra; target = 0.01, steps = 8)
+    end
+
+    @testset "masked points" begin
+        spoil(junk) = (values, errors) -> begin
+            values[30] = junk
+            errors[30] = Inf
+            values[60] = NaN
+            errors[90] = NaN
+        end
+        a = maxent(noisy(; spoil = spoil(1e6)))
+        b = maxent(noisy(; spoil = spoil(-1e6)))
+        @test all(isfinite, a)
+        @test a == b
+        @test fit(noisy(; spoil = spoil(1e6)), a) ≈ 1 rtol = 0.02
+    end
+
+    @testset "maximum entropy units and input" begin
+        cgs = u"erg/s/cm^2/angstrom"
+        plain = maxent(noisy())
+        scaled = maxent(noisy(; scale = 1e-16, units = cgs))
+        @test scaled ≈ 1e-16 .* plain rtol = 1e-3
+        @test unit(scaled) == unit(1.0 * cgs / u"km/s")
+
+        bare = [spectrum(wavelength(COARSE), exact(phase); phase) for phase in (0:19) ./ 20]
+        @test_throws ArgumentError maxent(bare)
+        @test_throws ArgumentError maxent(noisy(; scale = -1.0))
+        @test_throws UndefKeywordError reconstruct(MaximumEntropy(), noisy(), PIXELS; rest = REST)
     end
 end
