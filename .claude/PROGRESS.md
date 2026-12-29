@@ -9,8 +9,14 @@
 - 2026-12-29: built maximum entropy (entropy.jl). 74 tests pass on 1.13.6 and 1.12.7;
   README example run. Committed on main, not pushed.
 
+- 2026-12-29: fixed NaN samples in back-projection. 88 tests pass on 1.13.6.
+  Committed on main, not pushed.
+
+## Masked points (flux or uncertainty not finite; `usable` in spectra.jl)
+- MEM gives them zero weight. Back-projection interpolates them in velocity (zero
+  beyond the outermost good points) and leaves out fully masked spectra, warning.
+
 ## Open issues
-- One NaN flux sample makes the whole back-projected map NaN. Not fixed (MEM masks it).
 - MEM cost on 40 spectra of 301 bins, fwhm 100: 101x101 7 s, 201x201 26 s and a
   1.2 GB matrix.
 - UVOIRSpectra.jl: set aside for now (2026-12-29).
@@ -33,9 +39,7 @@
   Its UUID equals that of "Spectra" in General; DopplerTomography cannot be
   registered until SpectrumBase is.
 - Method renamed Inversion (clashes with Core.Method). No FFTW: the ramp filter is a
-  direct sum. Sparse matrix, not matrix-free.
-- Sparse matrix is large with fwhm > 0: about 230 MB for 101x101, 40 spectra,
-  10 km/s bins, fwhm 100. Revisit if MEM on big maps is too heavy.
+  direct sum. Sparse matrix, not matrix-free: revisit if big maps are too heavy.
 
 ## Sources (~/Research/arXiv)
 - mnras235-0269.pdf: Marsh & Horne 1988 (scan, no text layer)

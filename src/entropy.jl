@@ -65,11 +65,10 @@ entropy(image, default) = sum(Base.broadcasted(gain, image, default))
 function observations(spectra)
     units = fluxunit(spectra)
     data = flux(spectra)
-    errors = reduce(vcat, [ascending(spectrum, Measurements.uncertainty.(ustrip.(units, flux_axis(spectrum))))
-                           for spectrum in spectra])
-    any(iszero, errors) && throw(ArgumentError(
+    errors = reduce(vcat, [uncertainties(spectrum, units) for spectrum in spectra])
+    good = reduce(vcat, [usable(spectrum, units) for spectrum in spectra])
+    any(iszero, errors[good]) && throw(ArgumentError(
         "every flux needs an uncertainty: attach them with `flux .± errors`; an infinite one masks a point"))
-    good = isfinite.(data) .& .!isnan.(errors)
     weights = ifelse.(good, inv.(errors) .^ 2, zero(eltype(errors)))
     all(iszero, weights) && throw(ArgumentError("all points are masked"))
     return ifelse.(good, data, zero(eltype(data))), weights

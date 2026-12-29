@@ -32,6 +32,13 @@ variance(v, f) = moment(v, f, 2) - moment(v, f, 1)^2
 
 recover(spectra; kwargs...) = reconstruct(BackProjection(), spectra, GRID; rest = REST, kwargs...)
 
+# Copies of the spectra with `junk` in the bins listed for some of them.
+damage(spectra, marks; junk = NaN) = map(enumerate(spectra)) do (k, s)
+    values = copy(flux_axis(s))
+    values[get(marks, k, Int[])] .= junk
+    spectrum(spectral_axis(s), values; phase = s.phase)
+end
+
 # Noisy spectra of three spots, seen with an instrumental width.
 const SPOTS = [(280.0, -480.0, 80.0, 1000.0), (0.0, 360.0, 80.0, 600.0), (-400.0, 120.0, 120.0, 800.0)]
 const COARSE = -1200:20.0:1200
@@ -240,6 +247,46 @@ fit(spectra, map) = chisq(spectra, assemble(spectra, PIXELS; rest = REST, fwhm =
         @test all(isfinite, a)
         @test a == b
         @test fit(noisy(; spoil = spoil(1e6)), a) ≈ 1 rtol = 0.02
+
+        # A bad pixel may carry no uncertainty at all.
+        unknown(values, errors) = (values[60] = NaN; errors[60] = 0)
+        @test all(isfinite, maxent(noisy(; spoil = unknown)))
+    end
+
+    @testset "interpolation" begin
+        v = [0.0, 1.0, 3.0, 4.0, 8.0, 9.0]
+        good = Bool[0, 1, 0, 0, 1, 0]
+        values = [NaN, 2.0, NaN, Inf, 16.0, NaN]
+        @test DopplerTomography.interpolate!(values, v, good) == [0, 2, 6, 8, 16, 0]
+    end
+
+    @testset "back-projection of masked points" begin
+        spectra = simulate()
+        clean = @test_logs recover(spectra)
+        marks = Dict(3 => collect(155:159), 5 => [1, 2, 3], 11 => [200])
+        damaged = damage(spectra, marks)
+        t = @test_logs (:warn, r"interpolating 9 masked points") recover(damaged)
+        @test all(isfinite, t)
+        @test maximum(abs, t .- clean) < 0.01 * PEAK
+        @test isnan(flux_axis(damaged[3])[155])
+
+        reversed = [spectrum(reverse(spectral_axis(s)), reverse(flux_axis(s)); phase = s.phase)
+                    for s in damaged]
+        @test (@test_logs (:warn, r"interpolating") recover(reversed)) ≈ t
+
+        weighted = map(enumerate(damage(spectra, marks; junk = 1e6))) do (k, s)
+            errors = ones(length(BINS))
+            errors[get(marks, k, Int[])] .= Inf
+            spectrum(spectral_axis(s), flux_axis(s) .± errors; phase = s.phase)
+        end
+        @test (@test_logs (:warn, r"interpolating") recover(weighted)) ≈ t
+
+        dead = damage(spectra, Dict(7 => collect(eachindex(BINS))))
+        u = @test_logs (:warn, r"leaving out 1 spectra") recover(dead)
+        @test u ≈ recover(dead[[1:6; 8:end]])
+
+        blank = damage(spectra, Dict(k => collect(eachindex(BINS)) for k in eachindex(PHASES)))
+        @test_throws ArgumentError recover(blank)
     end
 
     @testset "maximum entropy units and input" begin

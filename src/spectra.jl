@@ -18,6 +18,13 @@ fluxunit(spectra) = unit(eltype(flux_axis(first(spectra))))
 samples(spectrum, units) =
     ascending(spectrum, Measurements.value.(ustrip.(units, flux_axis(spectrum))))
 
+uncertainties(spectrum, units) =
+    ascending(spectrum, Measurements.uncertainty.(ustrip.(units, flux_axis(spectrum))))
+
+# A point is masked unless its flux and its uncertainty are both finite.
+usable(spectrum, units) =
+    isfinite.(samples(spectrum, units)) .& isfinite.(uncertainties(spectrum, units))
+
 """
     flux(spectra)
 

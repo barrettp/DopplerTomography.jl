@@ -38,8 +38,10 @@ reduced χ² of `target = 1` with a default image `prior = Smooth(200)` (FWHM in
 or `Uniform()`. An infinite or NaN uncertainty, or a NaN flux, masks a point. Keep
 the grid spacing no coarser than `fwhm`.
 
-`BackProjection()` is much faster and ignores the uncertainties. The wavelength bins
-must be evenly spaced in velocity, and it does not mask: one NaN spoils the map.
+`BackProjection()` is much faster and does not weight by the uncertainties. The
+wavelength bins must be evenly spaced in velocity. A point whose flux or uncertainty
+is NaN or infinite is interpolated from its neighbours (zero beyond the outermost
+good points), and a spectrum with no other points is left out, each with a warning.
 
 `tomogram[i, j]` is the line flux per km/s at velocity `grid[i, j] = (vx, vy)`, with `vx`
 pointing from the accretor to the donor and `vy` along the donor's motion.

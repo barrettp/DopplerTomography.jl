@@ -36,12 +36,30 @@ Apply the back-projection filter to a line profile sampled every `spacing` km/s.
 sharpen(flux::AbstractVector{<:Real}, spacing; window = 0) =
     convolve(ramp, smooth(flux, spacing, bare(window, KMS) / WIDTH)) ./ spacing
 
-function filtered(spectrum, units; rest, window)
+# Replace masked values by linear interpolation in velocity. Beyond the outermost
+# good points the line is taken to be zero, as the continuum is subtracted.
+function interpolate!(values, v, good)
+    known = findall(good)
+    for k in eachindex(values)
+        good[k] && continue
+        j = searchsortedfirst(known, k)
+        if 1 < j <= length(known)
+            a, b = known[j-1], known[j]
+            values[k] = values[a] + (values[b] - values[a]) * (v[k] - v[a]) / (v[b] - v[a])
+        else
+            values[k] = zero(eltype(values))
+        end
+    end
+    return values
+end
+
+function filtered(spectrum, good, units; rest, window)
     v = ascending(spectrum, velocity(spectrum; rest))
     spacing = (last(v) - first(v)) / (length(v) - 1)
     all(d -> isapprox(d, spacing; rtol = TOLERANCE), diff(v)) || throw(ArgumentError(
         "back-projection needs evenly spaced velocity bins; resample the spectra first"))
-    return widths(v) .* sharpen(samples(spectrum, units), spacing; window)
+    values = interpolate!(samples(spectrum, units), v, good)
+    return widths(v) .* sharpen(values, spacing; window)
 end
 
 """
@@ -50,14 +68,24 @@ end
 Map of the line emission on `grid` by filtered back-projection. The spectra must be
 continuum subtracted, evenly spaced in velocity, and cover the orbit (or half of
 it) evenly. See [`assemble`](@ref) for the metadata and the other keywords.
+
+A point whose flux or uncertainty is NaN or infinite is filled by interpolating its
+neighbours, and a spectrum with no other points is left out, each with a warning.
 """
 function reconstruct(::BackProjection, spectra::AbstractVector{<:AbstractSpectrum}, grid::Grid;
                      rest, systemic = 0, window = 0)
     units = fluxunit(spectra)
-    profiles = reduce(vcat, [filtered(spectrum, units; rest, window) for spectrum in spectra])
-    A = assemble(spectra, grid; rest, systemic, subsamples = 1)
+    good = [usable(spectrum, units) for spectrum in spectra]
+    used = findall(any, good)
+    isempty(used) && throw(ArgumentError("all points are masked"))
+    masked = sum(k -> count(!, good[k]), used)
+    masked > 0 && @warn "back-projection: interpolating $masked masked points"
+    omitted = length(spectra) - length(used)
+    omitted > 0 && @warn "back-projection: leaving out $omitted spectra with every point masked"
+    profiles = reduce(vcat, [filtered(spectra[k], good[k], units; rest, window) for k in used])
+    A = assemble(spectra[used], grid; rest, systemic, subsamples = 1)
     # 2π times the phase step, 0.5 / N.
-    smeared = (π / length(spectra)) .* (A' * profiles)
+    smeared = (π / length(used)) .* (A' * profiles)
     values = reshape(smeared, size(grid)) ./ [area(grid, j) for j in LinearIndices(grid)]
     return Tomogram(values, grid, units / KMS)
 end
