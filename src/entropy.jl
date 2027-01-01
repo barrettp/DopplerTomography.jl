@@ -28,11 +28,15 @@ struct Uniform <: Prior end
 
 A default that is the map blurred by a Gaussian of width `fwhm` in km/s, so that
 the data alone fix the structure on larger scales. On an [`InsideOut`](@ref) grid
-the flux in each pixel is blurred on the inside-out plane.
+the flux in each pixel is blurred on the inside-out plane, and on a [`Mapped`](@ref)
+grid the blur is in velocity, as with [`Blurred`](@ref).
 """
 struct Smooth{T} <: Prior
     fwhm::T
 end
+
+# The default of a reconstruction on a grid.
+usual(::Grid) = Smooth(BLUR)
 
 """
     estimate!(default, prior, image, grid)
@@ -130,7 +134,7 @@ end
 
 # Vary the entropy weight until the fit reaches the target and the map, which the
 # default follows, stops changing.
-function search(A, data, weights, grid, prior; target, steps, iterations)
+function search(A, data, weights, grid, prior; target, steps, iterations, change)
     sizes = areas(grid)
     # Areas relative to their mean, all one on a grid of equal pixels. Empty pixels stay zero.
     shares = sizes ./ (sum(sizes) / count(>(0), sizes))
@@ -144,16 +148,17 @@ function search(A, data, weights, grid, prior; target, steps, iterations)
     weight, slope = first_weight, 1.0
     previous = nothing
     fit = Inf
+    ready = prepare(prior, grid)
     for _ in 1:steps
-        estimate!(reshape(default, size(grid)), prior, reshape(image, size(grid)), grid)
+        estimate!(reshape(default, size(grid)), ready, reshape(image, size(grid)), grid)
         level = max.(shares .* default, floatmin(eltype(default)))
         next = solve(A, scale, data, weights, level, weight, pixels; iterations)
-        change = maximum(abs, next .- pixels) / maximum(next)
+        moved = maximum(abs, next .- pixels) / maximum(next)
         pixels = next
         image = scale .* pixels
         fit = misfit(A * image, data, weights)
         miss = log(fit / target)
-        abs(miss) <= MATCH && change <= CHANGE && return image
+        abs(miss) <= MATCH && moved <= change && return image
         if previous !== nothing && !(weight ≈ previous.weight)
             slope = clamp((miss - previous.miss) / log(weight / previous.weight), SLOPES...)
         end
@@ -175,12 +180,14 @@ with an infinite uncertainty, or a flux or uncertainty that is NaN, is masked.
 
 `fwhm` is the width of the line profile from one point, instrument included, and
 `target` is the reduced χ² to reach; a warning is given if it is not reached.
-`prior` chooses the default image. `steps` and `iterations` limit the work. See
+`prior` chooses the default image; on a [`Globe`](@ref) it is [`Uniform`](@ref) unless
+given. `steps` and `iterations` limit the work, which
+ends when the map changes by less than `change` of its peak. See
 [`assemble`](@ref) for the metadata and the other keywords.
 """
 function reconstruct(::MaximumEntropy, spectra::AbstractVector{<:AbstractSpectrum}, grid::Grid;
-                     rest, fwhm, systemic = 0, subsamples = SUBSAMPLES, prior = Smooth(BLUR),
-                     target = 1, steps = STEPS, iterations = ITERATIONS)
+                     rest, fwhm, systemic = 0, subsamples = SUBSAMPLES, prior = usual(grid),
+                     target = 1, steps = STEPS, iterations = ITERATIONS, change = CHANGE)
     data, weights = observations(spectra)
     A = Threaded(assemble(spectra, grid; rest, systemic, fwhm, subsamples))
     # Work in units of the flat map that fits best, whatever the flux units are.
@@ -188,7 +195,8 @@ function reconstruct(::MaximumEntropy, spectra::AbstractVector{<:AbstractSpectru
     level = sum(weights .* data .* flat) / sum(weights .* abs2.(flat))
     level > 0 || throw(ArgumentError(
         "the line flux is not positive; maximum entropy needs emission above the continuum"))
-    image = search(A, data ./ level, weights .* level^2, grid, prior; target, steps, iterations)
+    image = search(A, data ./ level, weights .* level^2, grid, prior;
+                   target, steps, iterations, change)
     values = reshape(level .* image, size(grid))
     return Tomogram(values, grid, fluxunit(spectra) / KMS)
 end
