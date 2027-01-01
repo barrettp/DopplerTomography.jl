@@ -7,6 +7,8 @@ using SpectrumBase
 using Test
 using Unitful
 
+include("baseline.jl")
+
 const LIGHTSPEED = 299792.458        # km/s
 const REST = 6562.8                  # angstrom
 const BINS = -2000:10.0:2000         # km/s
@@ -470,4 +472,7 @@ end
         @test_throws ArgumentError maxent(noisy(; scale = -1.0))
         @test_throws UndefKeywordError reconstruct(MaximumEntropy(), noisy(), PIXELS; rest = REST)
     end
+
+    include("frames.jl")
+    include("globe.jl")
 end

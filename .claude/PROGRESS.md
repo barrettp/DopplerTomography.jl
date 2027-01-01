@@ -1,61 +1,59 @@
 # Progress
 
 ## Done
-- 2026-12-29: algorithms, MEM, NaN masking, threading (PRs 1-4) and InsideOut (PR 5),
-  all merged. 198 tests; CI passed on 1.11, 1.13, pre. No real data yet.
+- Algorithms, MEM, NaN masking, threading, InsideOut, docs, README (PRs 1-7), merged
+  and live (gh-pages). No real data beyond the WZ Sge Halpha extract in docs/data.
+- Frame comparison committed on branch `frames`, not pushed. Docs build.
+  Frames (src/frames.jl), priors Planewise, Pixelwise, Blurred (src/priors.jl),
+  scripts/compare.jl (output in scripts/results, ignored), test/baseline.jl.
 
-## Performance (101x101, 40 spectra, 301 bins, fwhm 100; M4)
-- assemble 148 ms, 169 MiB. MEM 2.5 s (Smooth), 3.4 s (Uniform) on a loaded machine
-  with 14 threads (1.6 s, 2.0 s in a quieter trial). Re-time when idle.
-- 201x201 maps are heavy. UVOIRSpectra.jl: set aside for now.
+## Result (linear inside-out against standard; scripts/results/report.md)
+- Flux per unit velocity area, poor data (S/N 8, 12 phases), 10 draws: matched priors
+  differ 0.3 % in spot/disc contrast at 121 pixels, naive -4.0 %; the gap between them
+  is 4.3-4.7 points at every resolution. So the prior.
+- Good data (S/N 40, 40 phases), 1 draw: all frames and priors agree to about 2 %.
+- Flux per pixel: inside-out contrast 11-18 % lower whatever the prior or data.
+- Package default Smooth blurs on the plane: InsideOut vs Cartesian 6-8 % on poor data.
+- Spot position within 5 km/s from 61 pixels up. At 41 pixels Cartesian, fast sphere and
+  reciprocal (also at 61) do not reach chi^2 = 1.
 
-## Masked points (flux or uncertainty not finite; `usable` in spectra.jl)
-- MEM gives them zero weight. Back-projection interpolates them in velocity (zero
-  beyond the outermost good points) and leaves out fully masked spectra, warning.
+## On the sphere (src/globe.jl, scripts/globe.jl, scripts/results/globe.md)
+- `Globe`: (chi, theta) cells over the whole sphere; values are flux per sphere area, so
+  v = 0 and infinity are ordinary. Inversion v -> v0^2/v reverses the chi steps.
+- Same default on all grids, `Stereographic` (flat on the sphere). Good data residual:
+  sphere best at 41 px (0.175 vs 0.212 standard), worst at 121 (0.134 vs 0.125); poor
+  data all alike. It puts 6-15 % of the flux beyond 2000 km/s, where there is none.
+- That default beats flat in velocity on every frame here (poor data 0.342 vs 0.361).
+- (chi, theta) cells crowd into wedges at the poles; a cubed sphere would not.
+- `Tapered(limit; power)`, a velocity default carried to the sphere (`Explicit` priors).
+  Power 4 holds half its total beyond 2000: worse (0.148 vs 0.134). Power 8: 0.135.
+- `stereograph(t, Slow()/Fast(); rim, pixels)`: views from the poles, v or v0^2/v.
+- scripts/maps.jl plots maps.png (four tomograms) and poles.png.
+- scripts/dual.jl: dual of disc rings, each with its own scale mu/v. Outer radius 0.492
+  (map), 0.458 (spectra), true 0.489; inner edge moves with the range searched.
 
-## Inside-out
-- InsideOut <: Grid (square pixels, radius = limit - speed, samples=3, center),
-  points, plane, flux(tomogram). MEM solves for flux per pixel (area / mean area);
-  the standard grid gives the same maps as before.
-- One sample per pixel stalls at chi^2 1.9; 3x3 reaches 1.01. Inside pixels use the
-  exact velocity area (the middle one is singular).
-- assemble 853 ms inside-out vs 149 ms standard.
-
-## Documentation (PR 6, merged and live 2026-12-29)
-- docs/: guide, reference, FITS tutorial (simulated, docs/simulate.jl) and wzsge.md.
-  CI job deploys to gh-pages, which GitHub Pages serves (switched from main).
-- docs/data/wzsge: Halpha extract of 33 ESO X-shooter spectra, made by docs/extract.jl.
-  CC BY 4.0: keep headers and the credit in docs/data/README.md. UVB arm has Hbeta.
-- WZ Sge: bright spot at (-680, 480), as expected. MEM stops at chi^2 19 on the raw
-  profiles (core absorption, spot varies); core mask + 15 % error floor give 1.0.
-- Continuum windows with line wings make MEM maps speckle.
-- FITSFiles 0.4.0: standard = :lenient still warns on ESO headers.
+## Decisions and failed approaches (frames)
+- Square pixels on each frame's plane: polar cells make Standard and Linear identical.
+- Pixelwise counts a sliver as a pixel; on Linear a sliver lands at v = 0 and made a
+  spurious spike (map distance 0.53). Planewise weights by the pixel fraction.
+- Sphere is `Spherical` (GeometryBasics exports Sphere). Reciprocal has a cutoff.
 
 ## Next
-- The MEM warning "stopped at chi^2 = x, not the target" also fires when chi^2 is within
-  1 % but the map has not settled (seen with a compact lone spot). Fix the message.
-- README follows StellarAtmospheres.jl. Stable badge 404s until a tag is pushed. The
-  1.13 CI job uploads coverage to Codecov (OIDC, no token); a failed upload passes CI.
-- Later: blends, modulation (Kotze half-phase maps), bootstrap, plots.
+- Push and PR `frames` when asked.
+- MEM warning "stopped at chi^2 = x, not the target" also fires when chi^2 is within 1 %
+  but the map has not settled. Fix the message.
+- Later: blends, modulation maps, bootstrap. Stable badge needs a tag.
 
-## Maximum entropy
-- L-BFGS on sqrt(flux per pixel). Log intensity converged far worse.
-- The entropy weight is searched until chi^2 = target (1%) and the map changes < 1%.
-  Flux is rescaled by the best flat map first.
+## Notes
+- 101x101, 40 spectra, M4: assemble 149 ms, inside-out 853 ms; MEM about 2 s.
+- MEM: L-BFGS on sqrt(flux per pixel); entropy weight searched to chi^2 = target (1 %)
+  and map change < `change` (1 %). One sample per inside-out pixel stalls at chi^2 1.9.
+- Masked points (`usable`): zero weight in MEM, interpolated in back-projection.
+- Input: SingleSpectrum vector, metadata phase (required) and exposure, in cycles.
+- SpectrumBase is unregistered, pinned by [sources], so julia >= 1.11; cannot register.
 
-## Decisions
-- Input: vector of SingleSpectrum, metadata phase (required) and exposure, in cycles.
-- SpectrumBase is unregistered: pinned by [sources] to 50b6eca, so julia >= 1.11.
-  Its UUID equals "Spectra" in General: cannot be registered until SpectrumBase is.
-- No FFTW (ramp filter is a direct sum). Sparse matrix, not matrix-free.
-
-## Sources (~/Research/arXiv)
-- Marsh & Horne 1988, Marsh 2001, Marsh 2021 (2D: section 2), Kotze et al. 2015, 2016.
-
-## Conventions
+## Conventions (sources in ~/Research/arXiv; Kotze et al. 2015 is 1507.05213)
 - x: accretor to donor; y: donor's motion; phase 0: donor nearest us.
 - V_R = gamma - vx cos(2 pi phase) + vy sin(2 pi phase); vx, vy include sin i.
-- Map values: line flux per km/s; map[i, j] is at (vx_i, vy_j).
-- Back-projection: I = 2 pi * integral over phase 0..0.5 of the |s|-filtered profiles.
-
-## Errata: Marsh 2001 eq. 6 omits 2 pi; Marsh & Horne 1988 sec. 2.2 swaps sin, cos.
+- Map values: line flux per unit velocity area; map[i, j] is at (vx_i, vy_j).
+- Errata: Marsh 2001 eq. 6 omits 2 pi; Marsh & Horne 1988 sec. 2.2 swaps sin, cos.

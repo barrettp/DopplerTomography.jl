@@ -46,6 +46,43 @@ to plot a pixel or a velocity.
 Either grid takes `center = (vx, vy)`. `center = (0, -K1)` centres the map on the
 accretor without shifting the spectra.
 
+## Frames
+
+[`Mapped`](@ref) puts square pixels on the plane of a [`Frame`](@ref), a choice of radial
+coordinate for velocity space: [`Standard`](@ref), [`Linear`](@ref) inside-out,
+[`Spherical`](@ref) seen from either pole, and [`Reciprocal`](@ref). The pixels cover the
+disc of velocities up to a limit, and their areas in velocity are exact.
+
+```julia
+grid = Mapped(Spherical(1000; view = Fast()), 2000; pixels = 81)
+tomogram = reconstruct(MaximumEntropy(), spectra, grid; rest, fwhm = 80, prior = Blurred(200))
+common = resample(tomogram, Cartesian(2000; spacing = 20))
+```
+
+[`Globe`](@ref) has cells in the angles of the sphere itself, with no fastest speed:
+zero and infinite velocity are its two poles. Its default, [`Uniform`](@ref), is flat on
+the sphere, and [`Stereographic`](@ref) is that default on any other grid.
+`scripts/globe.jl` compares it with the grids of the plane.
+
+A default can also be given in velocity and carried to the sphere, each cell taking its
+integral over the cell's velocity area. [`Tapered`](@ref) is flat out to a speed and rolls
+off beyond, so that its total is finite. [`stereograph`](@ref) shows a map on the sphere
+from either pole: the standard view, or an inside-out one with v replaced by scale²/v.
+
+```julia
+grid = Globe(1000; cells = 61)
+tomogram = reconstruct(MaximumEntropy(), spectra, grid; rest, fwhm = 80,
+                       prior = Tapered(2000; power = 8))
+standard = stereograph(tomogram, Slow(); rim = 2000, pixels = 401)
+insideout = stereograph(tomogram, Fast(); rim = 250, pixels = 401)
+```
+
+To compare maps made on different grids, give them the same default in velocity and
+resample them to one grid. [`Uniform`](@ref) and [`Blurred`](@ref) are the same default on
+every grid. [`Planewise`](@ref), uniform on the plane of the grid, is not, nor is
+[`Pixelwise`](@ref), an equal flux in every pixel, nor [`Smooth`](@ref) on an [`InsideOut`](@ref) grid, which blurs on the plane of that grid.
+`scripts/compare.jl` in the repository makes such a comparison on simulated data.
+
 ## Methods
 
 [`reconstruct`](@ref) takes the method as its first argument.

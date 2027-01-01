@@ -89,3 +89,7 @@ function reconstruct(::BackProjection, spectra::AbstractVector{<:AbstractSpectru
     values = reshape(map((x, a) -> iszero(a) ? zero(x) : x / a, smeared, areas(grid)), size(grid))
     return Tomogram(values, grid, units / KMS)
 end
+
+# Back-projection gives flux per unit velocity area, which has no bounded form on a sphere.
+reconstruct(::BackProjection, ::AbstractVector{<:AbstractSpectrum}, ::Globe; kwargs...) =
+    throw(ArgumentError("back-projection needs a grid on the plane, not a Globe"))
