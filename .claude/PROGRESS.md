@@ -3,7 +3,7 @@
 ## Done
 - Algorithms, MEM, NaN masking, threading, InsideOut, docs, README (PRs 1-7), merged
   and live (gh-pages). No real data beyond the WZ Sge Halpha extract in docs/data.
-- Frame comparison committed on branch `frames`, not pushed. Docs build.
+- Frame comparison on branch `frames`, in a pull request to main. Docs build.
   Frames (src/frames.jl), priors Planewise, Pixelwise, Blurred (src/priors.jl),
   scripts/compare.jl (output in scripts/results, ignored), test/baseline.jl.
 
@@ -39,7 +39,7 @@
 - Sphere is `Spherical` (GeometryBasics exports Sphere). Reciprocal has a cutoff.
 
 ## Next
-- Push and PR `frames` when asked.
+- Merge the `frames` pull request when asked.
 - MEM warning "stopped at chi^2 = x, not the target" also fires when chi^2 is within 1 %
   but the map has not settled. Fix the message.
 - Later: blends, modulation maps, bootstrap. Stable badge needs a tag.
