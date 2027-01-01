@@ -170,6 +170,37 @@ end
     @test a ≈ b rtol = 0.02
 end
 
+@testset "locate on a Cartesian grid" begin
+    @test locate(GRID, GRID[3, 7]) == CartesianIndex(3, 7)
+    @test locate(GRID, GRID[3, 7] .* u"km/s") == CartesianIndex(3, 7)
+    @test locate(GRID, 2 .* GRID[end, end]) === nothing
+    @test map(x -> DopplerTomography.bin(GRID.vx, x), [first(GRID.vx), 2VMAX]) == [1, 0]
+end
+
+@testset "fraction of the older grids" begin
+    @test all(==(1), fraction(GRID))
+    grid = InsideOut(VMAX; spacing = 40)
+    parts = fraction(grid)
+    @test all(0 .<= parts .<= 1)
+    @test sum(parts) * step(grid.axis)^2 ≈ π * VMAX^2 rtol = 1e-10
+end
+
+@testset "smooth default on a mapped grid" begin
+    grid = Mapped(Linear(), VMAX; pixels = 41)
+    image = rand(MersenneTwister(12), size(grid)...)
+    a, b = similar(image), similar(image)
+    estimate!(a, Smooth(200), image, grid)
+    estimate!(b, Blurred(200), image, grid)
+    @test a ≈ b
+end
+
+# The rule is made when the package is compiled, so it is checked by itself.
+@testset "quadrature of a pixel edge" begin
+    nodes, weights = DopplerTomography.legendre(DopplerTomography.ORDER)
+    @test sum(weights) ≈ 1
+    @test sum(weights .* nodes .^ 9) ≈ 1 / 10
+end
+
 @testset "resample" begin
     for grid in (Mapped(Linear(), VMAX; pixels = 101), InsideOut(VMAX; spacing = 40))
         image = average(spot, grid)

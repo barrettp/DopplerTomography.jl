@@ -11,6 +11,14 @@ summed(image, grid) = sum(image[k] * area(grid, k) for k in 1:length(grid))
     end
 end
 
+@testset "whole cells and velocity area" begin
+    grid = Globe(SCALE; cells = 11)
+    @test all(==(1), fraction(grid))
+    # Only on the sphere is a map value not a flux per unit velocity area.
+    @test DopplerTomography.jacobian(GRID, SPOT) == 1
+    @test DopplerTomography.jacobian(grid, SPOT) == DopplerTomography.falloff(SCALE, SPOT)
+end
+
 # Zero and infinite velocity are alike: v → scale²/v reverses the steps of χ.
 @testset "inversion of velocity" begin
     grid = Globe(SCALE; cells = 31)

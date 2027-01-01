@@ -96,8 +96,8 @@ fraction(grid::Globe) = ones(size(grid))
 falloff(scale, velocity) = inv(abs2(1 + sum(abs2, velocity) / abs2(scale)))
 
 # The velocity density of a map value of one: what a unit of velocity area weighs in the
-# area of a grid's pixels.
-jacobian(::Grid, velocity) = true
+# area of a grid's pixels. A plane is a sphere of infinite diameter.
+jacobian(::Grid{T}, velocity) where {T} = falloff(T(Inf), velocity)
 jacobian(grid::Globe, velocity) = falloff(grid.scale, bare.(velocity, KMS) .- grid.center)
 
 """

@@ -80,8 +80,8 @@ end
 # The angle of a sphere and its radius on the plane are each a function of the other.
 polar(::Slow, x) = x
 polar(::Fast, x) = π - x
-sense(::Slow) = 1
-sense(::Fast) = -1
+sense(::Slow, x) = x
+sense(::Fast, x) = -x
 
 speed(::Standard, rho, limit) = rho
 radius(::Standard, speed, limit) = speed
@@ -94,7 +94,7 @@ slope(::Linear, rho, limit) = -one(rho)
 speed(frame::Spherical, rho, limit) = frame.scale * tan(polar(frame.view, rho) / 2)
 radius(frame::Spherical, speed, limit) = polar(frame.view, 2 * atan(speed / frame.scale))
 slope(frame::Spherical, rho, limit) =
-    sense(frame.view) * frame.scale / (2 * cos(polar(frame.view, rho) / 2)^2)
+    sense(frame.view, frame.scale) / (2 * cos(polar(frame.view, rho) / 2)^2)
 
 speed(frame::Reciprocal, rho, limit) = frame.product / rho
 radius(frame::Reciprocal, speed, limit) = frame.product / speed
